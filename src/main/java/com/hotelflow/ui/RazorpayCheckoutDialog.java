@@ -15,12 +15,10 @@ import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.ProgressIndicator;
-import javafx.scene.control.Separator;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 
 import java.awt.Desktop;
@@ -28,7 +26,6 @@ import java.io.File;
 import java.io.PrintWriter;
 import java.math.BigDecimal;
 import java.net.URI;
-import java.util.function.Consumer;
 
 /**
  * Modern JavaFX dialog integrating Razorpay Checkout, live verification status,
@@ -194,7 +191,26 @@ public class RazorpayCheckoutDialog {
             dialog.showAndWait();
 
         } catch (Exception e) {
-            UIUtils.showError("Razorpay Gateway Error", "Failed to initiate Razorpay payment: " + e.getMessage());
+            String msg = e.getMessage() != null ? e.getMessage() : "";
+            if (msg.contains("Authentication failed") || msg.contains("BAD_REQUEST_ERROR") || msg.contains("401")) {
+                boolean reconfigure = UIUtils.showConfirmation(
+                        "Razorpay Authentication Failed",
+                        "Razorpay rejected the API Key ID & Secret:\n"
+                        + "Key ID: " + RazorpayConfig.getKeyId() + "\n\n"
+                        + "Causes:\n"
+                        + "1. The Key Secret does not match this Key ID (e.g. if the key was regenerated on Razorpay Dashboard).\n"
+                        + "2. The key was deactivated or expired.\n\n"
+                        + "Would you like to enter/update your Razorpay API Key ID and Secret now?"
+                );
+                if (reconfigure) {
+                    showCredentialConfigDialog();
+                    if (RazorpayConfig.isConfigured()) {
+                        show(); // retry immediately with updated credentials
+                    }
+                }
+            } else {
+                UIUtils.showError("Razorpay Gateway Error", "Failed to initiate Razorpay payment: " + msg);
+            }
         }
     }
 
@@ -252,8 +268,8 @@ public class RazorpayCheckoutDialog {
 
     private void showCredentialConfigDialog() {
         Dialog<Boolean> dialog = new Dialog<>();
-        dialog.setTitle("Razorpay API Configuration Required");
-        dialog.setHeaderText("Please provide your Razorpay Test API Key ID & Secret");
+        dialog.setTitle("Razorpay API Configuration");
+        dialog.setHeaderText("Configure Razorpay Test Mode API Credentials");
 
         GridPane grid = new GridPane();
         grid.setHgap(12);
@@ -261,22 +277,20 @@ public class RazorpayCheckoutDialog {
         grid.setPadding(new Insets(20));
 
         Label lblInfo = new Label("""
-            Razorpay API keys were not detected in environment variables.
-            You can get your free Test API Key from:
-            https://dashboard.razorpay.com/#/app/keys
-            
-            Enter them below to continue testing:
+            Enter your active Razorpay Test Key ID and Key Secret.
+            You can generate a fresh matching key pair from:
+            https://dashboard.razorpay.com/#/app/keys (Test Mode)
         """);
         lblInfo.setStyle("-fx-font-size: 12px; -fx-text-fill: #475569;");
         grid.add(lblInfo, 0, 0, 2, 1);
 
-        TextField txtKeyId = new TextField();
+        TextField txtKeyId = new TextField(RazorpayConfig.getKeyId());
         txtKeyId.setPromptText("rzp_test_...");
-        txtKeyId.setPrefWidth(320);
+        txtKeyId.setPrefWidth(340);
 
         PasswordField txtKeySecret = new PasswordField();
-        txtKeySecret.setPromptText("Your Razorpay Key Secret");
-        txtKeySecret.setPrefWidth(320);
+        txtKeySecret.setPromptText("Enter your 24-char Razorpay Key Secret");
+        txtKeySecret.setPrefWidth(340);
 
         grid.add(new Label("Razorpay Key ID:"), 0, 1);
         grid.add(txtKeyId, 1, 1);
@@ -295,7 +309,8 @@ public class RazorpayCheckoutDialog {
                     UIUtils.showError("Validation Error", "Both Key ID and Key Secret are required.");
                     return false;
                 }
-                RazorpayConfig.setCredentials(id, sec);
+                // Save to both in-memory and config.properties file
+                RazorpayConfig.saveToConfigFile(id, sec);
                 return true;
             }
             return false;
@@ -304,4 +319,3 @@ public class RazorpayCheckoutDialog {
         dialog.showAndWait();
     }
 }
-
